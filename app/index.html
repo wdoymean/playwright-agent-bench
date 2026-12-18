@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Bean &amp; Brew</title>
+<!--BUG-->
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; color: #222; background: #faf7f2; }
+  header { display: flex; justify-content: space-between; align-items: center; padding: 12px 24px; background: #3b2a1e; color: #fff; }
+  header h1 { margin: 0; font-size: 22px; }
+  main { display: grid; grid-template-columns: 1fr 340px; gap: 24px; padding: 24px; }
+  .filters { display: flex; gap: 16px; margin-bottom: 16px; flex-wrap: wrap; }
+  .filters label { display: flex; flex-direction: column; font-size: 13px; gap: 4px; }
+  ul.products { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+  ul.products li { background: #fff; border: 1px solid #e3dccf; border-radius: 6px; padding: 12px; }
+  ul.products h3 { margin: 0 0 4px; font-size: 16px; }
+  .category { color: #777; font-size: 13px; margin: 0; }
+  .price { font-weight: 600; }
+  .oos { color: #a33; font-size: 13px; }
+  aside { background: #fff; border: 1px solid #e3dccf; border-radius: 6px; padding: 16px; align-self: start; }
+  aside ul { list-style: none; padding: 0; }
+  aside li { display: grid; grid-template-columns: 1fr auto; gap: 4px; padding: 8px 0; border-bottom: 1px solid #eee; }
+  .qty { display: flex; align-items: center; gap: 6px; }
+  dl { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; }
+  dt, dd { margin: 0; }
+  .total { font-weight: 700; }
+  .error { color: #a33; font-size: 13px; margin: 2px 0 8px; }
+  form label { display: block; margin-top: 8px; }
+  form input { display: block; width: 280px; }
+  section.page { padding: 24px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Bean &amp; Brew</h1>
+  <span data-testid="cart-count">Cart (0)</span>
+</header>
+
+<main id="shop">
+  <section aria-label="Catalog">
+    <div class="filters">
+      <label>Search <input type="search" id="search" placeholder="Search products"></label>
+      <label>Category
+        <select id="category">
+          <option>All</option><option>Coffee</option><option>Tea</option><option>Gear</option>
+        </select>
+      </label>
+      <label>Sort by
+        <select id="sort">
+          <option value="featured">Featured</option>
+          <option value="price-asc">Price: low to high</option>
+          <option value="price-desc">Price: high to low</option>
+        </select>
+      </label>
+    </div>
+    <ul class="products" aria-label="Products" id="products"></ul>
+    <p id="no-results" hidden>No products found</p>
+  </section>
+
+  <aside aria-label="Cart">
+    <h2>Your cart</h2>
+    <p id="cart-empty">Your cart is empty</p>
+    <ul id="cart-lines" aria-label="Cart items"></ul>
+    <label for="promo">Promo code</label>
+    <div><input id="promo" type="text"> <button id="apply-promo" type="button">Apply</button></div>
+    <p id="promo-message" role="status"></p>
+    <dl>
+      <dt>Subtotal</dt><dd data-testid="subtotal">$0.00</dd>
+      <dt class="discount-row">Discount</dt><dd class="discount-row" data-testid="discount">-$0.00</dd>
+      <dt>Shipping</dt><dd data-testid="shipping">$0.00</dd>
+      <dt class="total">Total</dt><dd class="total" data-testid="total">$0.00</dd>
+    </dl>
+    <button id="checkout" type="button">Checkout</button>
+  </aside>
+</main>
+
+<section id="checkout-page" class="page" aria-label="Checkout" hidden>
+  <h2>Checkout</h2>
+  <p>Order total: <span data-testid="checkout-total"></span></p>
+  <form id="checkout-form" novalidate>
+    <label for="name">Name</label>
+    <input id="name" name="name" autocomplete="off">
+    <p class="error" id="name-error"></p>
+    <label for="email">Email</label>
+    <input id="email" name="email" autocomplete="off">
+    <p class="error" id="email-error"></p>
+    <label for="address">Address</label>
+    <input id="address" name="address" autocomplete="off">
+    <p class="error" id="address-error"></p>
+    <button type="submit">Place order</button>
+    <button type="button" id="back-to-cart">Back to cart</button>
+  </form>
+</section>
+
+<section id="confirmation-page" class="page" aria-label="Order confirmation" hidden>
+  <h2 id="thanks"></h2>
+  <p id="order-total"></p>
+  <p id="order-number"></p>
+  <button type="button" id="continue">Continue shopping</button>
+</section>
+
+<script>
+const BUG = window.BUG || '';
+
+// Prices and money are in cents.
+const PRODUCTS = [
+  { id: 1, name: 'Ethiopia Yirgacheffe', category: 'Coffee', price: 1800, stock: 5 },
+  { id: 2, name: 'Colombia Supremo', category: 'Coffee', price: 1500, stock: 10 },
+  { id: 3, name: 'House Espresso Blend', category: 'Coffee', price: 2500, stock: 3 },
+  { id: 4, name: 'Sencha Green Tea', category: 'Tea', price: 1200, stock: 8 },
+  { id: 5, name: 'Earl Grey', category: 'Tea', price: 950, stock: 0 },
+  { id: 6, name: 'Chamomile', category: 'Tea', price: 800, stock: 6 },
+  { id: 7, name: 'Pour-Over Kettle', category: 'Gear', price: 4500, stock: 2 },
+  { id: 8, name: 'Ceramic Dripper', category: 'Gear', price: 2200, stock: 4 },
+];
+const SHIPPING = 500, FREE_SHIPPING_FROM = 5000, PROMO_MIN = 3000;
+
+const $ = (sel) => document.querySelector(sel);
+const money = (cents) => '$' + (cents / 100).toFixed(2);
+const product = (id) => PRODUCTS.find((p) => p.id === id);
+
+const state = { cart: loadCart(), promo: BUG === 'promo-persist' ? localStorage.getItem('promo') : null, view: 'shop' };
+
+function loadCart() {
+  if (BUG === 'no-persist') return [];
+  try {
+    const cart = JSON.parse(localStorage.getItem('cart') || '[]');
+    return BUG === 'qty-reload' ? cart.map((l) => ({ ...l, qty: 1 })) : cart;
+  } catch { return []; }
+}
+function saveCart() {
+  localStorage.setItem('cart', JSON.stringify(state.cart));
+  if (BUG === 'promo-persist') localStorage.setItem('promo', state.promo || '');
+}
+function qtyInCart(id) { const line = state.cart.find((l) => l.id === id); return line ? line.qty : 0; }
+function canAdd(p) {
+  if (p.stock === 0) return BUG === 'oos-addable';
+  return BUG === 'over-stock' || qtyInCart(p.id) < p.stock;
+}
+
+function totals() {
+  const subtotal = state.cart.reduce((s, l) => s + product(l.id).price * l.qty, 0);
+  let discount = 0;
+  if (state.promo === 'SAVE10' && (subtotal >= PROMO_MIN || BUG === 'promo-no-min' || BUG === 'promo-sticky')) {
+    discount = Math.round(subtotal * (BUG === 'promo-15' ? 0.15 : 0.10));
+  }
+  const base = BUG === 'shipping-before-discount' ? subtotal : subtotal - discount;
+  const free = BUG === 'shipping-boundary' ? base > FREE_SHIPPING_FROM : base >= FREE_SHIPPING_FROM;
+  const shipping = state.cart.length === 0 || free ? 0 : SHIPPING;
+  const total = subtotal - discount + (BUG === 'total-no-shipping' ? 0 : shipping);
+  return { subtotal, discount, shipping, total };
+}
+
+function renderProducts() {
+  const q = $('#search').value.trim();
+  const cat = $('#category').value;
+  const sort = $('#sort').value;
+  let list = PRODUCTS.filter((p) => BUG === 'search-case'
+    ? p.name.includes(q)
+    : p.name.toLowerCase().includes(q.toLowerCase()));
+  const ignoreCategory = BUG === 'category-ignored' || (BUG === 'search-ignores-category' && q);
+  if (cat !== 'All' && !ignoreCategory) list = list.filter((p) => p.category === cat);
+  if (sort === 'price-asc') list = [...list].sort((a, b) => a.price - b.price);
+  if (sort === 'price-desc') list = [...list].sort((a, b) => BUG === 'sort-desc-wrong' ? a.price - b.price : b.price - a.price);
+
+  const ul = $('#products');
+  ul.innerHTML = '';
+  for (const p of list) {
+    const li = document.createElement('li');
+    li.setAttribute('aria-label', p.name);
+    const oos = p.stock === 0;
+    li.innerHTML = `<h3>${p.name}</h3><p class="category">${p.category}</p><p class="price">${money(p.price)}</p>`
+      + (oos ? '<p class="oos">Out of stock</p>' : '')
+      + '<button type="button">Add to cart</button>';
+    const btn = li.querySelector('button');
+    btn.disabled = !canAdd(p);
+    btn.addEventListener('click', () => addToCart(p.id));
+    ul.appendChild(li);
+  }
+  $('#no-results').hidden = list.length > 0 || BUG === 'no-results-missing';
+}
+
+function addToCart(id) {
+  const line = state.cart.find((l) => l.id === id);
+  if (line) line.qty += 1; else state.cart.push({ id, qty: 1 });
+  changed();
+}
+
+function changeQty(id, delta) {
+  const line = state.cart.find((l) => l.id === id);
+  line.qty += delta;
+  if ((line.qty <= 0 && BUG !== 'qty-zero') || (delta < 0 && BUG === 'decrease-removes')) {
+    state.cart = state.cart.filter((l) => l !== line);
+  }
+  if (line.qty < 0) line.qty = 0;
+  changed();
+}
+
+function removeLine(id) {
+  if (BUG === 'remove-wrong') state.cart = state.cart.slice(1);
+  else state.cart = state.cart.filter((l) => l.id !== id);
+  changed();
+}
+
+function renderCart() {
+  const count = BUG === 'badge-lines' ? state.cart.length : state.cart.reduce((s, l) => s + l.qty, 0);
+  $('[data-testid=cart-count]').textContent = `Cart (${count})`;
+  $('#cart-empty').hidden = state.cart.length > 0;
+
+  const ul = $('#cart-lines');
+  ul.innerHTML = '';
+  for (const line of state.cart) {
+    const p = product(line.id);
+    const li = document.createElement('li');
+    li.setAttribute('aria-label', p.name);
+    li.innerHTML = `<span>${p.name}</span><span>${money(p.price * (BUG === 'line-total-unit' ? 1 : line.qty))}</span>
+      <span class="qty">
+        <button type="button" aria-label="Decrease quantity of ${p.name}">-</button>
+        <span aria-label="Quantity of ${p.name}">${line.qty}</span>
+        <button type="button" aria-label="Increase quantity of ${p.name}">+</button>
+      </span>
+      <button type="button" aria-label="Remove ${p.name}">Remove</button>`;
+    const [dec, inc, rem] = li.querySelectorAll('button');
+    dec.addEventListener('click', () => changeQty(p.id, -1));
+    inc.disabled = !(BUG === 'over-stock' || BUG === 'inc-no-limit' || line.qty < p.stock);
+    inc.addEventListener('click', () => changeQty(p.id, 1));
+    rem.addEventListener('click', () => removeLine(p.id));
+    ul.appendChild(li);
+  }
+
+  const t = totals();
+  $('[data-testid=subtotal]').textContent = money(t.subtotal);
+  $('[data-testid=discount]').textContent = '-' + money(t.discount);
+  document.querySelectorAll('.discount-row').forEach((el) => { el.hidden = t.discount === 0; });
+  $('[data-testid=shipping]').textContent = state.cart.length && t.shipping === 0 ? 'Free' : money(t.shipping);
+  $('[data-testid=total]').textContent = money(t.total);
+  $('#checkout').disabled = BUG === 'checkout-empty' ? false : state.cart.length === 0;
+}
+
+function changed() { saveCart(); renderProducts(); renderCart(); }
+
+function applyPromo() {
+  const raw = $('#promo').value.trim();
+  const code = BUG === 'promo-case' ? raw : raw.toUpperCase();
+  const msg = $('#promo-message');
+  if (code !== 'SAVE10') { state.promo = null; msg.textContent = 'Invalid promo code'; }
+  else if (totals().subtotal < PROMO_MIN && BUG !== 'promo-no-min') {
+    state.promo = null;
+    msg.textContent = BUG === 'below-min-msg' ? 'Invalid promo code' : 'SAVE10 requires a subtotal of $30.00 or more';
+  } else { state.promo = 'SAVE10'; msg.textContent = 'SAVE10 applied: 10% off'; }
+  saveCart();
+  renderCart();
+}
+
+function show(view) {
+  state.view = view;
+  $('#shop').hidden = view !== 'shop';
+  $('#checkout-page').hidden = view !== 'checkout';
+  $('#confirmation-page').hidden = view !== 'confirmation';
+}
+
+function openCheckout() {
+  const t = totals();
+  $('[data-testid=checkout-total]').textContent = money(BUG === 'checkout-total-subtotal' ? t.subtotal : t.total);
+  for (const f of ['name', 'email', 'address']) { $('#' + f).value = ''; $('#' + f + '-error').textContent = ''; }
+  show('checkout');
+}
+
+function placeOrder(e) {
+  e.preventDefault();
+  const name = $('#name').value.trim(), email = $('#email').value.trim(), address = $('#address').value.trim();
+  const errors = { name: '', email: '', address: '' };
+  if (!name && BUG !== 'name-optional') errors.name = 'Name is required';
+  if (!email) errors.email = BUG === 'email-required-msg' ? 'Enter a valid email address' : 'Email is required';
+  else if (!(BUG === 'email-weak' ? /@/ : /^[^\s@]+@[^\s@]+\.[^\s@]+$/).test(email)) errors.email = 'Enter a valid email address';
+  if (!address && BUG !== 'address-optional') errors.address = 'Address is required';
+  for (const f of Object.keys(errors)) $('#' + f + '-error').textContent = errors[f];
+  if (Object.values(errors).some(Boolean)) return;
+
+  const t = totals();
+  $('#thanks').textContent = name ? `Thank you, ${name}!` : 'Thank you!';
+  $('#order-total').textContent = 'Order total: ' + money(BUG === 'confirm-subtotal' ? t.subtotal : t.total);
+  $('#order-number').textContent = 'Order number: BB-' + String(Math.floor(10000 + Math.random() * 90000));
+  if (BUG !== 'cart-kept') { state.cart = []; state.promo = null; $('#promo').value = ''; $('#promo-message').textContent = ''; }
+  saveCart();
+  renderProducts(); renderCart();
+  show('confirmation');
+}
+
+$('#search').addEventListener('input', renderProducts);
+$('#category').addEventListener('change', renderProducts);
+$('#sort').addEventListener('change', renderProducts);
+$('#apply-promo').addEventListener('click', applyPromo);
+$('#checkout').addEventListener('click', openCheckout);
+$('#back-to-cart').addEventListener('click', () => show('shop'));
+$('#checkout-form').addEventListener('submit', placeOrder);
+$('#continue').addEventListener('click', () => show('shop'));
+
+renderProducts();
+renderCart();
+</script>
+</body>
+</html>
